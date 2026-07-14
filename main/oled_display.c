@@ -2,6 +2,7 @@
 
 #include <stdio.h>
 #include <string.h>
+
 #include "esp_log.h"
 #include "driver/i2c.h"
 
@@ -9,12 +10,14 @@
 #define OLED_SDA_PIN 21
 #define OLED_SCL_PIN 22
 #define OLED_ADDRESS 0x3C
+
 #define OLED_DISPLAY_WIDTH 128
 #define OLED_DISPLAY_HEIGHT 32
 #define OLED_DISPLAY_PAGES (OLED_DISPLAY_HEIGHT / 8)
 #define OLED_BUFFER_BYTES (OLED_DISPLAY_WIDTH * OLED_DISPLAY_PAGES)
 
 static const char *TAG = "oled";
+
 static bool s_oled_ready = false;
 static uint8_t s_oled_buffer[OLED_BUFFER_BYTES];
 
@@ -26,21 +29,31 @@ static esp_err_t oled_write_bytes(const uint8_t *buffer, size_t len, bool is_cmd
     }
 
     esp_err_t err = ESP_OK;
+
     i2c_master_start(cmd);
-    if (i2c_master_write_byte(cmd, (OLED_ADDRESS << 1) | I2C_MASTER_WRITE, true) != ESP_OK) {
+    if (i2c_master_write_byte(
+            cmd,
+            (OLED_ADDRESS << 1) | I2C_MASTER_WRITE,
+            true) != ESP_OK) {
         err = ESP_FAIL;
         goto cleanup;
     }
+
     if (i2c_master_write_byte(cmd, is_cmd ? 0x00 : 0x40, true) != ESP_OK) {
         err = ESP_FAIL;
         goto cleanup;
     }
+
     if (i2c_master_write(cmd, (uint8_t *)buffer, len, true) != ESP_OK) {
         err = ESP_FAIL;
         goto cleanup;
     }
+
     i2c_master_stop(cmd);
-    err = i2c_master_cmd_begin(OLED_I2C_PORT, cmd, 1000 / portTICK_PERIOD_MS);
+    err = i2c_master_cmd_begin(
+        OLED_I2C_PORT,
+        cmd,
+        1000 / portTICK_PERIOD_MS);
 
 cleanup:
     i2c_cmd_link_delete(cmd);
@@ -64,10 +77,14 @@ static void oled_clear_buffer(void)
 
 static void oled_draw_pixel(int x, int y)
 {
-    if (!s_oled_ready || x < 0 || x >= OLED_DISPLAY_WIDTH || y < 0 || y >= OLED_DISPLAY_HEIGHT) {
+    if (!s_oled_ready ||
+        x < 0 || x >= OLED_DISPLAY_WIDTH ||
+        y < 0 || y >= OLED_DISPLAY_HEIGHT) {
         return;
     }
-    s_oled_buffer[(y / 8) * OLED_DISPLAY_WIDTH + x] |= (1 << (y % 8));
+
+    s_oled_buffer[(y / 8) * OLED_DISPLAY_WIDTH + x] |=
+        (uint8_t)(1U << (y % 8));
 }
 
 static void oled_draw_char(char ch, int x, int y, int scale)
@@ -85,8 +102,10 @@ static void oled_draw_char(char ch, int x, int y, int scale)
     }
 
     const uint8_t *glyph = NULL;
+
     switch (ch) {
     case ' ': glyph = (const uint8_t[]){0x00, 0x00, 0x00, 0x00, 0x00}; break;
+
     case '0': glyph = (const uint8_t[]){0x0E, 0x11, 0x13, 0x15, 0x0E}; break;
     case '1': glyph = (const uint8_t[]){0x04, 0x0C, 0x04, 0x04, 0x0E}; break;
     case '2': glyph = (const uint8_t[]){0x0E, 0x11, 0x01, 0x02, 0x1F}; break;
@@ -97,9 +116,11 @@ static void oled_draw_char(char ch, int x, int y, int scale)
     case '7': glyph = (const uint8_t[]){0x1F, 0x01, 0x02, 0x04, 0x08}; break;
     case '8': glyph = (const uint8_t[]){0x0E, 0x11, 0x0E, 0x11, 0x0E}; break;
     case '9': glyph = (const uint8_t[]){0x0E, 0x11, 0x0F, 0x01, 0x0E}; break;
+
     case '.': glyph = (const uint8_t[]){0x00, 0x00, 0x00, 0x04, 0x04}; break;
     case ':': glyph = (const uint8_t[]){0x00, 0x04, 0x00, 0x04, 0x00}; break;
     case '-': glyph = (const uint8_t[]){0x00, 0x00, 0x1F, 0x00, 0x00}; break;
+
     case 'A': glyph = (const uint8_t[]){0x0E, 0x11, 0x1F, 0x11, 0x11}; break;
     case 'B': glyph = (const uint8_t[]){0x1E, 0x11, 0x1E, 0x11, 0x1E}; break;
     case 'C': glyph = (const uint8_t[]){0x0E, 0x11, 0x10, 0x11, 0x0E}; break;
@@ -117,16 +138,26 @@ static void oled_draw_char(char ch, int x, int y, int scale)
     case 'U': glyph = (const uint8_t[]){0x11, 0x11, 0x11, 0x11, 0x0E}; break;
     case 'W': glyph = (const uint8_t[]){0x11, 0x11, 0x15, 0x15, 0x11}; break;
     case 'Y': glyph = (const uint8_t[]){0x11, 0x11, 0x0A, 0x04, 0x04}; break;
-    default: return;
+
+    default:
+        return;
     }
 
+    /*
+     * Each glyph contains five horizontal rows. Bits 0 through 4
+     * represent columns from left to right.
+     */
     for (int row = 0; row < 5; ++row) {
-        for (int col = 0; col < 8; ++col) {
-            if (glyph[row] & (1 << col)) {
-                for (int dy = 0; dy < scale; ++dy) {
-                    for (int dx = 0; dx < scale; ++dx) {
-                        oled_draw_pixel(x + row * scale + dx, y + col * scale + dy);
-                    }
+        for (int col = 0; col < 5; ++col) {
+            if ((glyph[row] & (1U << col)) == 0) {
+                continue;
+            }
+
+            for (int dy = 0; dy < scale; ++dy) {
+                for (int dx = 0; dx < scale; ++dx) {
+                    oled_draw_pixel(
+                        x + col * scale + dx,
+                        y + row * scale + dy);
                 }
             }
         }
@@ -135,7 +166,7 @@ static void oled_draw_char(char ch, int x, int y, int scale)
 
 static void oled_draw_string(int x, int y, const char *str, int scale)
 {
-    if (!s_oled_ready) {
+    if (!s_oled_ready || str == NULL) {
         return;
     }
 
@@ -150,11 +181,14 @@ static void oled_render(void)
         return;
     }
 
+    /* Render one 128-byte SSD1306 page at a time. */
     for (int page = 0; page < OLED_DISPLAY_PAGES; ++page) {
-        oled_write_command(0xB0 + page);
+        oled_write_command((uint8_t)(0xB0 + page));
         oled_write_command(0x00);
         oled_write_command(0x10);
-        oled_write_data(&s_oled_buffer[page * OLED_DISPLAY_WIDTH], OLED_DISPLAY_WIDTH);
+        oled_write_data(
+            &s_oled_buffer[page * OLED_DISPLAY_WIDTH],
+            OLED_DISPLAY_WIDTH);
     }
 }
 
@@ -170,22 +204,47 @@ void oled_display_init(void)
     };
 
     ESP_ERROR_CHECK(i2c_param_config(OLED_I2C_PORT, &conf));
-    ESP_ERROR_CHECK(i2c_driver_install(OLED_I2C_PORT, I2C_MODE_MASTER, 0, 0, 0));
+    ESP_ERROR_CHECK(i2c_driver_install(
+        OLED_I2C_PORT,
+        I2C_MODE_MASTER,
+        0,
+        0,
+        0));
 
     static const uint8_t init_cmds[] = {
-        0xAE, 0xD5, 0x80, 0xA8, 0x1F, 0xD3, 0x00, 0x40,
-        0x8D, 0x14, 0x20, 0x00, 0xA0, 0xC0, 0xDA, 0x02,
-        0x81, 0x3F, 0xD9, 0x22, 0xDB, 0x20, 0xA4, 0xA6,
-        0x2E, 0xAF
+        0xAE,             /* Display off */
+        0xD5, 0x80,       /* Display clock divide ratio */
+        0xA8, 0x1F,       /* Multiplex ratio: 32 rows */
+        0xD3, 0x00,       /* Display offset */
+        0x40,             /* Display start line 0 */
+        0x8D, 0x14,       /* Enable charge pump */
+        0x20, 0x02,       /* Page addressing mode */
+        0xA0,             /* Segment remap */
+        0xC0,             /* COM output scan direction */
+        0xDA, 0x02,       /* COM pins configuration for 128x32 */
+        0x81, 0x3F,       /* Contrast */
+        0xD9, 0x22,       /* Pre-charge period */
+        0xDB, 0x20,       /* VCOMH deselect level */
+        0xA4,             /* Resume display from RAM */
+        0xA6,             /* Normal display */
+        0x2E,             /* Disable scrolling */
+        0xAF              /* Display on */
     };
 
     for (size_t i = 0; i < sizeof(init_cmds); ++i) {
         oled_write_command(init_cmds[i]);
     }
 
-    oled_clear_buffer();
+    /* Pixel drawing is enabled only after initialization completes. */
     s_oled_ready = true;
-    ESP_LOGI(TAG, "OLED initialized on I2C (SDA=%d, SCL=%d)", OLED_SDA_PIN, OLED_SCL_PIN);
+    oled_clear_buffer();
+    oled_render();
+
+    ESP_LOGI(
+        TAG,
+        "OLED initialized on I2C (SDA=%d, SCL=%d)",
+        OLED_SDA_PIN,
+        OLED_SCL_PIN);
 }
 
 void oled_display_clear(void)
@@ -193,6 +252,7 @@ void oled_display_clear(void)
     if (!s_oled_ready) {
         return;
     }
+
     oled_clear_buffer();
     oled_render();
 }
