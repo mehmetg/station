@@ -144,12 +144,12 @@ static void oled_draw_char(char ch, int x, int y, int scale)
     }
 
     /*
-     * Each glyph contains five horizontal rows. Bits 0 through 4
-     * represent columns from left to right.
+     * Each glyph contains five horizontal rows. Bit 4 is the
+     * leftmost pixel and bit 0 is the rightmost pixel.
      */
     for (int row = 0; row < 5; ++row) {
         for (int col = 0; col < 5; ++col) {
-            if ((glyph[row] & (1U << col)) == 0) {
+            if ((glyph[row] & (1U << (4 - col))) == 0) {
                 continue;
             }
 
